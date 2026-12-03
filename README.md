@@ -40,9 +40,28 @@ For [nielsfaber/alarmo](https://github.com/nielsfaber/alarmo), using a free [hea
 2. Give it a name, for example "Alarmo".
 3. Open **Change Schedule** and choose **Simple**:
    - **Period:** the longest you might go without arming or disarming, for example 30 days. Every arm and disarm resets it.
-   - **Grace time:** your entry delay plus a margin. This is how long healthchecks.io waits after the entry delay starts before alerting. The web form only accepts whole minutes (minimum 1). For a 60-second entry delay, 2 minutes works; for a tighter value such as 90 seconds, set it through the [Management API](https://healthchecks.io/docs/api/) (`grace` is in seconds). If you do that, don't save the schedule form again afterwards, or it will round the value back to whole minutes.
+   - **Grace time:** your entry delay plus a margin. This is how long healthchecks.io waits after the entry delay starts before alerting. The web form only accepts whole minutes (minimum 1). For a 60-second entry delay, 1 minute is too tight (a disarm in the last second may not reach healthchecks.io in time), so set 2 minutes here, then optionally tighten it to 90 seconds with the API (see below).
 4. Under **Integrations**, set up how you want to be alerted (email, Pushover, and so on). A Pushover integration with **Emergency** priority repeats until you acknowledge it. Email alerts include the last message, such as which door started the entry delay.
-5. Copy the check's ping URL. It looks like `https://hc-ping.com/<uuid>` or `https://hc-ping.com/<ping-key>/<slug>`. Treat it like a password: anyone who has it can send pings to your check.
+5. **Optional: set a grace time in seconds (for example 90).** The [Management API](https://healthchecks.io/docs/api/) takes `grace` in seconds (minimum 60). You need:
+   - the check's **UUID**: the long ID in the address bar when you open the check (`healthchecks.io/checks/<uuid>/details/`), not the ping key or slug in a slug-style ping URL;
+   - a **read-write API key** from your project's **Settings** page (a read-only key can't change checks).
+
+   Set it:
+
+   ```
+   curl -X POST https://healthchecks.io/api/v3/checks/YOUR-CHECK-UUID \
+     -H "X-Api-Key: YOUR-READ-WRITE-API-KEY" \
+     --data '{"grace": 90}'
+   ```
+
+   A successful update returns the check as JSON, including `"grace": 90`. (A plain `OK` means the request went to the ping URL instead of the API.) To read the setting back later:
+
+   ```
+   curl -H "X-Api-Key: YOUR-API-KEY" https://healthchecks.io/api/v3/checks/YOUR-CHECK-UUID
+   ```
+
+   The web pages round 90 seconds to whole minutes when they display it, but the API shows the stored value. Don't save the check's schedule form again afterwards, or the form will overwrite 90 with whole minutes.
+6. Copy the check's ping URL. It looks like `https://hc-ping.com/<uuid>` or `https://hc-ping.com/<ping-key>/<slug>`. Treat it like a password: anyone who has it can send pings to your check.
 
 **2. Add the REST command to `configuration.yaml`**
 
@@ -76,6 +95,6 @@ Then check the configuration and reload REST commands (**Settings → Developer 
 
 ### Notes
 
-- If your internet is down when the entry delay starts, the start ping can't get out either, so there is nothing for healthchecks.io to time. Watching for internet outages (for example with a regular heartbeat check from Home Assistant) covers that case.
+- **Strongly recommended: also monitor Home Assistant's internet connection.** If your internet is already down when the entry delay starts, the start ping can't get out either, so there is nothing for healthchecks.io to time. Cover that with a second healthchecks.io check fed by the [custom-components/healthchecksio](https://github.com/custom-components/healthchecksio) integration (installed from HACS / the Home Assistant Marketplace): it pings a check you choose every 5 minutes, so healthchecks.io alerts you if Home Assistant or its internet connection goes silent. Create a separate check for it (period 5 minutes, grace time a few minutes) rather than reusing the Alarmo check, and give the integration a read-write API key. It also shows your other checks, including this Alarmo one, as entities in Home Assistant.
 - Sensor names in the messages are the sensor's friendly name followed by its device class, for example "Back door door".
 - Requires Home Assistant 2024.10 or later.
