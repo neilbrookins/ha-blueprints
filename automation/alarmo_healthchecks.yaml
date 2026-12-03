@@ -1,0 +1,107 @@
+blueprint:
+  name: Alarmo off-site state log and crash-and-smash alert (healthchecks.io)
+  description: >-
+    Sends every Alarmo state change to a healthchecks.io check, with a short message
+    (state, which sensor, who disarmed, what was bypassed). healthchecks.io keeps these
+    messages in the check's event log, so you have an off-site record of what the alarm
+    did even if Home Assistant is destroyed or loses its internet connection.
+
+
+    It also gives crash-and-smash protection: when the entry delay starts, a "start"
+    ping opens a timer at healthchecks.io. Disarming sends a "success" ping that closes
+    it. If an intruder destroys Home Assistant (or cuts its internet) during the entry
+    delay, the success ping never arrives and healthchecks.io alerts you from its own
+    servers once the check's grace time runs out.
+
+
+    Ping types: armed or disarmed = success, pending (entry delay) = /start,
+    triggered = /fail (immediate off-site alert), arming (exit delay) = /log
+    (recorded only, no status change).
+
+
+    Requires a REST command named alarmo_hcio_ping in configuration.yaml that takes
+    the variables "suffix" and "message". Setup guide:
+    https://github.com/neilbrookins/ha-blueprints#alarmo-off-site-state-log-and-crash-and-smash-alert
+  domain: automation
+  author: neilbrookins
+  source_url: https://github.com/neilbrookins/ha-blueprints/blob/main/automation/alarmo_healthchecks.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    alarm_entity:
+      name: Alarmo alarm panel
+      description: The Alarmo alarm control panel to report on.
+      selector:
+        entity:
+          domain: alarm_control_panel
+          integration: alarmo
+    options:
+      name: Options
+      icon: mdi:cog
+      collapsed: true
+      input:
+        log_arming:
+          name: Log the exit delay
+          description: >-
+            Also record when the exit delay starts ("Arming ... exit delay 60 s").
+            Recorded only; it never changes the check's status.
+          default: true
+          selector:
+            boolean: {}
+
+# Pings must reach healthchecks.io in the order the alarm changed state.
+mode: queued
+max: 10
+
+triggers:
+  # Armed or disarmed is a good state: success ping. This also resets the check after
+  # any alert, so it is always up before the next entry delay starts.
+  - trigger: state
+    entity_id: !input alarm_entity
+    to:
+      - armed_away
+      - armed_home
+      - armed_night
+      - armed_vacation
+      - armed_custom_bypass
+      - disarmed
+    id: success
+  # Entry delay started: opens the healthchecks.io grace-time window.
+  - trigger: state
+    entity_id: !input alarm_entity
+    to: pending
+    id: start
+  # Alarm triggered: immediate off-site alert.
+  - trigger: state
+    entity_id: !input alarm_entity
+    to: triggered
+    id: fail
+  # Exit delay: recorded only, status unchanged.
+  - trigger: state
+    entity_id: !input alarm_entity
+    to: arming
+    id: log
+    enabled: !input log_arming
+
+actions:
+  - variables:
+      suffix: "{{ {'success': '', 'start': '/start', 'fail': '/fail', 'log': '/log'}[trigger.id] }}"
+      # Sensors are named "<friendly name> <device class>", e.g. "Back door door".
+      message: >-
+        {%- set s = trigger.to_state.state %}
+        {%- set a = trigger.to_state.attributes %}
+        {%- set prev = (trigger.from_state.state if trigger.from_state else 'unknown') | replace('_', ' ') %}
+        {%- set ns = namespace(o=[], b=[]) %}
+        {%- for e in (a.open_sensors or {}) %}{% set ns.o = ns.o + [(state_attr(e, 'friendly_name') or e) ~ ' ' ~ (state_attr(e, 'device_class') or 'sensor')] %}{% endfor %}
+        {%- for e in (a.bypassed_sensors or []) %}{% set ns.b = ns.b + [(state_attr(e, 'friendly_name') or e) ~ ' ' ~ (state_attr(e, 'device_class') or 'sensor')] %}{% endfor %}
+        {%- set mode = (a.arm_mode or '') | replace('_', ' ') %}
+        {%- if s == 'arming' %}Arming ({{ mode }}): exit delay {{ a.delay }} s
+        {%- elif s.startswith('armed') %}{{ s | replace('_', ' ') | capitalize }}{% if ns.b %}; bypassed: {{ ns.b | join(', ') }}{% endif %}
+        {%- elif s == 'pending' %}Pending ({{ mode }}): {{ a.delay }} s entry delay started by {{ ns.o | join(', ') or 'unknown sensor' }}
+        {%- elif s == 'triggered' %}TRIGGERED (was {{ prev }}) by {{ ns.o | join(', ') or 'unknown sensor' }}
+        {%- elif s == 'disarmed' %}Disarmed by {{ a.changed_by or 'unknown user' }} (was {{ prev }})
+        {%- else %}Alarm state: {{ s }}{% endif %}
+  - action: rest_command.alarmo_hcio_ping
+    data:
+      suffix: "{{ suffix }}"
+      message: "{{ message }}"
