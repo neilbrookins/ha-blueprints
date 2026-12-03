@@ -95,6 +95,13 @@ Then check the configuration and reload REST commands (**Settings → Developer 
 
 ### Notes
 
-- **Strongly recommended: also monitor Home Assistant's internet connection.** If your internet is already down when the entry delay starts, the start ping can't get out either, so there is nothing for healthchecks.io to time. Cover that with a second healthchecks.io check fed by the [custom-components/healthchecksio](https://github.com/custom-components/healthchecksio) integration (installed from HACS / the Home Assistant Marketplace): it pings a check you choose every 5 minutes, so healthchecks.io alerts you if Home Assistant or its internet connection goes silent. Create a separate check for it (period 5 minutes, grace time a few minutes) rather than reusing the Alarmo check, and give the integration a read-write API key. It also shows your other checks, including this Alarmo one, as entities in Home Assistant.
+- **Strongly recommended: also monitor Home Assistant's internet connection.** If your internet is already down when the entry delay starts, the start ping can't get out either, so there is nothing for healthchecks.io to time. Cover that with a second healthchecks.io check fed by the [custom-components/healthchecksio](https://github.com/custom-components/healthchecksio) integration (installed from HACS / the Home Assistant Marketplace): it pings a check you choose every 5 minutes, so healthchecks.io alerts you if Home Assistant or its internet connection goes silent. Create a separate check for it rather than reusing the Alarmo check, and give the integration a read-write API key.
+
+  Recommended settings for the two checks:
+
+  | Check | Period | Grace time | Why |
+  |---|---|---|---|
+  | Internet heartbeat (custom-components/healthchecksio) | 5 minutes | 6 minutes | Matches the integration's fixed 5-minute ping. The alert comes about 11 minutes after the last ping, so one missed ping (a Home Assistant restart, a brief blip) doesn't cause a false alarm, and the extra minute covers the next ping arriving slightly late. |
+  | Alarmo (this blueprint) | 30 days | 90 seconds | Every arm and disarm resets the period. 90 seconds is a 60-second entry delay plus 30 seconds for the disarm's ping to reach healthchecks.io. With a different entry delay, use that delay plus about 30 seconds. | It also shows your other checks, including this Alarmo one, as entities in Home Assistant.
 - Sensor names in the messages are the sensor's friendly name followed by its device class, for example "Back door door".
 - Requires Home Assistant 2024.10 or later.
