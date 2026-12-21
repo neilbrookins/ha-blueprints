@@ -1,0 +1,72 @@
+blueprint:
+  name: Motion-activated Light (with conditions)
+  description: >-
+    Turn on a light when motion is detected, but only if the optional
+    conditions pass. Based on Home Assistant's built-in Motion-activated
+    Light blueprint (homeassistant/motion_light.yaml), with a Conditions
+    input added to the automation's own conditions section. When a
+    condition fails, the automation doesn't run: no "triggered" entry
+    appears in the logbook (a trace is still kept for debugging).
+
+
+    Leave Conditions empty and it behaves like the built-in blueprint.
+    Setup guide and examples:
+    https://github.com/neilbrookins/ha-blueprints#motion-activated-light-with-conditions
+  domain: automation
+  author: neilbrookins
+  source_url: https://github.com/neilbrookins/ha-blueprints/blob/main/automation/motion_light_conditional.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    motion_entity:
+      name: Motion Sensor
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: motion
+    light_target:
+      name: Light
+      selector:
+        target:
+          entity:
+            domain: light
+    no_motion_wait:
+      name: Wait time
+      description: Time to leave the light on after last motion is detected.
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: seconds
+    conditions:
+      name: Conditions
+      description: >-
+        Optional. The light only turns on when all of these pass. Leave
+        empty to behave like the built-in blueprint.
+      default: []
+      selector:
+        condition: {}
+
+mode: restart
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input motion_entity
+    from: "off"
+    to: "on"
+
+conditions: !input conditions
+
+actions:
+  - action: light.turn_on
+    target: !input light_target
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: !input motion_entity
+        from: "on"
+        to: "off"
+  - delay: !input no_motion_wait
+  - action: light.turn_off
+    target: !input light_target
