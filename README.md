@@ -5,6 +5,7 @@ Blueprints for [Home Assistant](https://www.home-assistant.io/). Each one is imp
 | Blueprint | Import |
 |---|---|
 | [Alarmo off-site state log and crash-and-smash alert](#alarmo-off-site-state-log-and-crash-and-smash-alert) | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fneilbrookins%2Fha-blueprints%2Fblob%2Fmain%2Fautomation%2Falarmo_healthchecks.yaml) |
+| [Motion-activated Light (with conditions)](#motion-activated-light-with-conditions) | [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fneilbrookins%2Fha-blueprints%2Fblob%2Fmain%2Fautomation%2Fmotion_light_conditional.yaml) |
 
 ---
 
@@ -104,4 +105,43 @@ Then check the configuration and reload REST commands (**Settings → Developer 
   | Internet heartbeat (custom-components/healthchecksio) | 5 minutes | 6 minutes | Matches the integration's fixed 5-minute ping. The alert comes about 11 minutes after the last ping, so one missed ping (a Home Assistant restart, a brief blip) doesn't cause a false alarm, and the extra minute covers the next ping arriving slightly late. |
   | Alarmo (this blueprint) | 30 days | 90 seconds | Every arm and disarm resets the period. 90 seconds is a 60-second entry delay plus 30 seconds for the disarm's ping to reach healthchecks.io. With a different entry delay, use that delay plus about 30 seconds. | It also shows your other checks, including this Alarmo one, as entities in Home Assistant.
 - Sensor names in the messages are the sensor's friendly name followed by its device class, for example "Back door door".
+- Requires Home Assistant 2024.10 or later.
+
+---
+
+## Motion-activated Light (with conditions)
+
+Home Assistant's built-in **Motion-activated Light** blueprint, with one addition: a **Conditions** input that goes in the automation's own conditions section.
+
+**The problem:** the built-in blueprint has no conditions, so the only way to add one is **Take control**, which turns each automation into its own copy of the logic.
+
+**What this blueprint does:** the same as the built-in one (light on when motion starts, off after the wait time once motion clears, timer restarts on new motion), but the light only turns on when all of your conditions pass. When a condition fails, the automation doesn't run, so the logbook shows no "triggered" entry for it. A trace is still kept, which shows that it stopped at the condition.
+
+With **Conditions** left empty, it behaves like the built-in blueprint, so you can move existing motion lights over without changing anything else.
+
+### Setup
+
+1. Click the **Import** button at the top of this page, or import this URL in **Settings → Automations & scenes → Blueprints**:
+   `https://github.com/neilbrookins/ha-blueprints/blob/main/automation/motion_light_conditional.yaml`
+2. Create an automation from it: pick the motion sensor, the light and the wait time, then add any conditions.
+3. To move an automation that already uses the built-in blueprint, open it, choose this blueprint under **Blueprint to use**, and pick the same sensor, light and wait time again.
+
+### Example: skip the light when solar output is high
+
+A room gets enough daylight when the solar panels are producing a lot, so the light isn't needed then. `binary_sensor.solar_above_1k_watts` is a template binary sensor that is on above 1.5 kW. Use a **Not** condition around "is on", rather than "is off":
+
+```yaml
+conditions:
+  - condition: not
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.solar_above_1k_watts
+        state: "on"
+```
+
+Only a known "on" blocks the light. If the solar sensor is `unknown` or `unavailable` (for example, the inverter drops offline), the motion light still works. A plain "is off" condition would block it in those cases.
+
+### Notes
+
+- If the light is already on when a condition starts failing, new motion is ignored, and the run already in progress still turns the light off when the wait time ends.
 - Requires Home Assistant 2024.10 or later.
